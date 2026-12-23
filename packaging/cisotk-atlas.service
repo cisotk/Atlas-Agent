@@ -1,0 +1,50 @@
+[Unit]
+Description=CISOTK Atlas agent (read-only inventory)
+Documentation=https://github.com/cisotk/Atlas-Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/atlas-agent
+User=cisotk-atlas
+Group=cisotk-atlas
+Restart=on-failure
+RestartSec=60
+# Behind a proxy: Environment=HTTPS_PROXY=http://proxy.example.com:3128
+
+# The only folder it can write to: /var/lib/cisotk-atlas
+StateDirectory=cisotk-atlas
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+# No extra rights, now or later
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+# Never in the way
+Nice=10
+CPUQuota=10%
+MemoryMax=128M
+TasksMax=32
+
+[Install]
+WantedBy=multi-user.target
