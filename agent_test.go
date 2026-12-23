@@ -179,7 +179,7 @@ func TestConversation(t *testing.T) {
 	if st, _ := os.Stat(filepath.Join(dir, "token")); st.Mode().Perm() != 0o600 {
 		t.Error("other users can read the token")
 	}
-	a := &agent{client: newClient(srv.URL, tok), reader: newReader([]string{"software"}), sent: map[string]string{}}
+	a := &agent{client: newClient(srv.URL, tok), reader: newReader(Config{Off: []string{"software"}}), sent: map[string]string{}}
 	a.reader.sample()
 	a.reader.read(time.Now(), true)
 	for range 2 {

@@ -71,19 +71,29 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Println("CISOTK answers, and knows this machine.")
+		if len(c.Directory.Servers) > 0 {
+			if err := checkDirectory(c.Directory); err != nil {
+				log.Fatal(err)
+			}
+		}
 		return
 	}
 	log.Printf("atlas-agent %s, reporting to %s", version, c.API)
-	a := &agent{client: client, reader: newReader(c.Off), sent: map[string]string{}}
+	a := &agent{client: client, reader: newReader(c), sent: map[string]string{}}
 	if err := a.run(ctx); err != nil {
 		log.Print(err)
 	}
 }
 
 func showFacts(c Config) {
-	r := newReader(c.Off)
+	r := newReader(c)
 	r.sample()
 	r.read(time.Now(), true)
+	if r.dir != nil {
+		for r.dir.running() {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	e := json.NewEncoder(os.Stdout)
 	e.SetIndent("", "  ")
 	_ = e.Encode(r.facts())
@@ -141,6 +151,9 @@ func (a *agent) run(ctx context.Context) error {
 			continue
 		}
 		next, wait = time.Now().Add(time.Minute), time.Minute
+		if a.reader.dir != nil && a.reader.dir.running() {
+			next = time.Now().Add(sampleEvery) // somebody may be waiting for it
+		}
 	}
 }
 
@@ -220,10 +233,15 @@ type reader struct {
 	socks []socket
 	due   map[string]time.Time
 	stamp string
+	dir   *directoryReader // nil: no directory to read
 }
 
-func newReader(off []string) *reader {
-	return &reader{off: append([]string{}, off...), links: newLinkLog(), due: map[string]time.Time{}}
+func newReader(c Config) *reader {
+	r := &reader{off: append([]string{}, c.Off...), links: newLinkLog(), due: map[string]time.Time{}}
+	if len(c.Directory.Servers) > 0 {
+		r.dir = &directoryReader{conf: c.Directory}
+	}
+	return r
 }
 
 func (r *reader) on(section string) bool { return !slices.Contains(r.off, section) }
@@ -278,6 +296,17 @@ func (r *reader) read(now time.Time, all bool) {
 	if every("certificates", certsEvery) {
 		r.last.Certificates = new(readCertificates(readPorts(r.socks, nil)))
 	}
+	if r.dir != nil {
+		r.dir.start(now, all)
+	}
 }
 
-func (r *reader) facts() Facts { return r.last }
+func (r *reader) facts() Facts {
+	f := r.last
+	if r.dir != nil {
+		if f.Directory, f.DirectoryState, f.Signins = r.dir.facts(); !r.on("signins") {
+			f.Signins = nil
+		}
+	}
+	return f
+}

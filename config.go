@@ -15,6 +15,16 @@ type Config struct {
 	API string   // where to report
 	Key string   // the key that lets this machine join, only used once
 	Off []string // sections never read nor sent
+
+	Directory DirectoryConfig
+}
+
+// DirectoryConfig is how to read Active Directory. No Servers: it isn't read.
+type DirectoryConfig struct {
+	Servers      []string // domain controllers, the first that answers is used
+	User         string   // an ordinary account: name@corp.example.com
+	PasswordFile string
+	CA           string // the company's own certificate authority, if this machine doesn't know it
 }
 
 func readConfig(path string) (Config, error) {
@@ -39,6 +49,14 @@ func readConfig(path string) (Config, error) {
 			c.API = strings.TrimRight(v, "/")
 		case k == "key":
 			c.Key = v
+		case k == "directory":
+			c.Directory.Servers = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+		case k == "directory_user":
+			c.Directory.User = v
+		case k == "directory_password_file":
+			c.Directory.PasswordFile = v
+		case k == "directory_ca":
+			c.Directory.CA = v
 		case k == "off":
 			for name := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == ',' || r == ' ' }) {
 				if !slices.Contains(sections, name) {
@@ -49,6 +67,9 @@ func readConfig(path string) (Config, error) {
 		default:
 			return c, fmt.Errorf("%s line %d: unknown name %q", path, n, k)
 		}
+	}
+	if len(c.Directory.Servers) > 0 && (c.Directory.User == "" || c.Directory.PasswordFile == "") {
+		return c, fmt.Errorf("%s: directory needs directory_user and directory_password_file too", path)
 	}
 	return c, s.Err()
 }

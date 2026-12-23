@@ -2,6 +2,10 @@
 
 Draws the map of your infrastructure in [CISOTK](https://ciso-toolkit.com). It tells CISOTK what a Linux server is, what runs on it and which machines it talks to.
 
+It can also read Active Directory for Olympus, if you ask for it: see [Active Directory](#active-directory). It never does by itself.
+
+The same facts are used by Achilles, the CISOTK module that shows how an attacker could reach your most important machines. Achilles only calculates, inside CISOTK: it asks the agent for nothing more, and the agent attacks and tests nothing.
+
 It is made to be read: a few Go files, no outside libraries. Start with [`facts.go`](facts.go), which lists everything that can be sent.
 
 ## What it can't do
@@ -33,7 +37,7 @@ go run . --show
 | `software` | Installed packages and versions | the package manager's list |
 | `certificates` | When the certificates of its own TLS ports end | its own ports, twice a day |
 
-**It never reads or sends** passwords, keys, file contents, log files, traffic contents, command lines, environment variables, user names or browsing. Addresses of internet visitors are counted, never sent.
+**It never reads or sends** passwords, keys, file contents, log files, traffic contents, command lines, environment variables or browsing. User names are only sent if you switch on [Active Directory](#active-directory). Addresses of internet visitors are counted, never sent.
 
 It doesn't scan the network. Two sections do more than read a file, both on the machine itself:
 
@@ -54,6 +58,39 @@ The script uses Go to build this source if it is installed. If not, it downloads
 
 The machine needs outgoing HTTPS to that address, directly or through a proxy (see the comment in [`cisotk-atlas.service`](packaging/cisotk-atlas.service)).
 
+## Active Directory
+
+Olympus, the CISOTK module for Active Directory, shows who really has power in your domain and how an ordinary account could become its administrator. One Linux server with this agent reads the directory. You install nothing on a Windows server.
+
+1. Create an ordinary user in Active Directory, for example `cisotk`. Give it no rights: by default every user can read what Olympus needs. Give it a long password.
+2. On the Linux server:
+
+```sh
+sudo ./packaging/install.sh --directory dc1.corp.example.com --directory-user cisotk@corp.example.com
+```
+
+It asks for the password and keeps it in `/etc/cisotk-atlas/directory.password`, which only root and the agent can read. Best use the domain controller with the "PDC emulator" role: it hears about every wrong password first.
+
+The agent checks the server's certificate. If your company signs its own, add `--directory-ca ca.pem`.
+
+### What it reads there
+
+| Section | What is sent |
+| --- | --- |
+| `directory` | Names of accounts, groups and computers. Who is a member of what. Age of passwords, last sign-in (give or take two weeks). Rights that let somebody take over an account, a group, a computer or a policy. Password rules, trusts, certificate templates |
+| `signins` | Accounts somebody tried with a wrong password in the last half hour, and accounts used for one of their first five times |
+
+### What it can't do there
+
+- **It can't write.** The LDAP client in [`ldap.go`](ldap.go) knows three messages: sign in, search and sign out. The ones for adding, changing or deleting aren't in the program.
+- **It never asks for** passwords, password hashes or keys.
+- **It never signs in without TLS.** It would rather stop.
+- **Descriptions stay here.** The agent only says whether one looks like it holds a password, never what it says.
+
+It reads everything every 10 minutes, or less often in a large domain: after a read, it rests 20 times as long as the read took. It looks for wrong passwords every 5 minutes.
+
+Names of people are personal data. CISOTK encrypts them with a key of your own account. Mention the use in your records of processing if the GDPR applies to you.
+
 ## Settings
 
 `/etc/cisotk-atlas/agent.conf`:
@@ -62,9 +99,15 @@ The machine needs outgoing HTTPS to that address, directly or through a proxy (s
 api = https://api.example.com
 key = atl_...
 off = software, links
+
+# Active Directory (optional)
+directory = dc1.corp.example.com, dc2.corp.example.com
+directory_user = cisotk@corp.example.com
+directory_password_file = /etc/cisotk-atlas/directory.password
+directory_ca = /etc/cisotk-atlas/directory-ca.pem
 ```
 
-`off` lists sections that are never read or sent. Restart after a change: `sudo systemctl restart cisotk-atlas`.
+`off` lists sections that are never read or sent. Add `signins` to stop sending those. Achilles needs `ports`, `links` and `software`: without them it misses attack paths. Restart after a change: `sudo systemctl restart cisotk-atlas`.
 
 ### Program names
 
@@ -91,7 +134,7 @@ gh attestation verify atlas-agent-linux-amd64.tar.gz --repo cisotk/Atlas-Agent
 
 ## Load
 
-It looks at connections every 15 seconds and at most things every minute, then sends only what changed. systemd holds it to 10% of one processor and 128 MB.
+It looks at connections every 15 seconds and at most things every minute, then sends only what changed. systemd holds it to 10% of one processor and 128 MB. With Active Directory: 50% and 1 GB.
 
 ## Without systemd
 
@@ -106,6 +149,7 @@ Linux only for now, with Go 1.26 or newer to build.
 | `facts.go` | Everything that can be sent |
 | `client.go` | The three calls to CISOTK, and its possible answers |
 | `system.go`, `network.go`, `software.go` | Reading the machine |
+| `directory.go`, `ldap.go`, `rights.go` | Reading Active Directory: what, how, and who may do what |
 | `config.go` | The settings file |
 | `main.go` | The loop |
 
