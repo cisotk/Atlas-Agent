@@ -50,7 +50,7 @@ if [ -n "$REMOVE" ]; then
 fi
 
 if [ ! -f "$CONF" ]; then
-  [ -n "$API" ] && [ -n "$KEY" ] || die "--api and --key are needed: copy the command from the Atlas page in CISOTK"
+  if [ -z "$API" ] || [ -z "$KEY" ]; then die "--api and --key are needed: copy the command from the Atlas page in CISOTK"; fi
 fi
 
 if [ -n "$DIR" ]; then
